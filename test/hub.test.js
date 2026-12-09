@@ -13,7 +13,11 @@ import {
   recordingLogger,
   waitFor,
 } from './helpers/world.js';
-import { HUB_TIMINGS } from '../src/hub.js';
+import { HUB_TIMINGS, NexaHub } from '../src/hub.js';
+import { normalizeConfig } from '../src/config.js';
+import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
+import { LiveLink } from '../src/nexa/live.js';
+import { FAST_LIVE } from './helpers/world.js';
 import { CONNECTION_TEXT } from '../src/texts.js';
 import { TRIGGERS } from '../src/triggers.js';
 
@@ -59,7 +63,7 @@ test('discovery: a typed address is read when mDNS finds nothing', async (t) => 
   });
   t.after(() => world.stop());
   const [published] = world.fake.discoveredDevices;
-  assert.equal(published.name, 'Nexa in-wall receiver WBR-01');
+  assert.equal(published.name, 'Récepteur encastré Nexa WBR-01');
   assert.equal(published.features[0].name, 'Marche/arrêt');
   const ack = await world.fake.action('search', {});
   assert.equal(ack.success, true);
@@ -304,4 +308,85 @@ test('quiet logs: a normal cycle writes nothing at info level', async (t) => {
   const device = deviceOf(world, devices[0]);
   await world.fake.setValue(device, featureOf(device, 'power'), 0);
   assert.equal(logger.lines.filter((line) => line.level === 'info').length, 2); // start + command
+});
+
+test('a failed first search still arms the clock', async (t) => {
+  const gladys = createFakeGladys({ config: {} });
+  await gladys.connect();
+  const hub = new NexaHub({ gladys, timers: true, logger: recordingLogger() });
+  t.after(() => hub.stop());
+  t.mock.method(gladys, 'publishDiscoveredDevices', async () => {
+    throw new Error('Gladys restarting');
+  });
+  await assert.rejects(hub.start(normalizeConfig({})));
+  assert.ok(hub.timer, 'the clock runs');
+  await gladys.disconnect();
+});
+
+test('a slow fallback interval never makes a healthy device flap', async (t) => {
+  const devices = [await fake()];
+  const world = await liveWorld({ devices, config: { fallback_interval: '300', language: 'en' } });
+  t.after(() => world.stop());
+  const [plug] = devices;
+  // The live connection is gone for good, HTTP answers.
+  world.hub.records.get(plug.id).link.stop();
+  for (let i = 0; i < 12; i += 1) {
+    world.clock.now += 60 * 1000;
+    await world.hub.tick();
+  }
+  assert.deepEqual(world.fake.sceneEvents, []);
+  assert.equal(world.hub.records.get(plug.id).online, true);
+  // Unplugged: one failed reading after the grace period makes it offline.
+  await plug.stop();
+  world.clock.now += HUB_TIMINGS.offlineGraceMs + 1000;
+  await world.hub.tick();
+  assert.equal(world.fake.sceneEvents.at(-1).key, TRIGGERS.OFFLINE);
+});
+
+test('stopping during a search leaves no live connection behind', async (t) => {
+  const device = await fake();
+  const world = await createWorld({ devices: [device] });
+  t.after(() => world.stop());
+  await addAll(world);
+  const search = world.hub.discover();
+  await world.app.stop();
+  await search;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(device.liveClients, 0);
+  assert.ok([...world.hub.records.values()].every((record) => !record.link));
+});
+
+test('a device that accepts the WebSocket then drops it keeps the backoff', async (t) => {
+  const device = await fake();
+  device.dropLive = true;
+  const link = new LiveLink({ host: device.bind, port: device.port, timings: FAST_LIVE });
+  t.after(async () => {
+    link.stop();
+    await device.stop();
+  });
+  let opened = 0;
+  link.on('open', () => {
+    opened += 1;
+  });
+  link.start();
+  await waitFor(() => link.failures >= 3, { label: 'retries' });
+  assert.equal(opened, 0);
+  assert.equal(link.open, false);
+});
+
+test('a dimmer turned on after a restart comes back to the level Gladys knows', async (t) => {
+  const device = await fake({ model: 'WPD-01', value: 0 });
+  const first = await createWorld({ devices: [device] });
+  const created = structuredClone(deviceOf(first, device));
+  featureOf(created, 'brightness').last_value = 45;
+  await first.app.stop();
+  await first.gladys.disconnect();
+
+  const world = await createWorld({ devices: [device], connect: false });
+  t.after(() => world.stop());
+  world.fake.devices = [created];
+  await world.gladys.connect();
+  await world.app.ready;
+  await world.fake.setValue(created, featureOf(created, 'power'), 1);
+  assert.equal(device.value, 0.45);
 });

@@ -26,8 +26,8 @@ sin nube, estados actualizados en directo.
   misma red local que Gladys (Wi-Fi 2,4 GHz).
 - Un firmware reciente (0.9.5 o posterior; actualícelo en la aplicación Nexa
   Home).
-- La «seguridad local reforzada» desactivada en la aplicación Nexa Home (es
-  el ajuste por defecto).
+- La «seguridad local reforzada» desactivada en la aplicación Nexa Home (los
+  dispositivos de los usuarios de Home Assistant responden sin clave).
 
 ## Instalación
 

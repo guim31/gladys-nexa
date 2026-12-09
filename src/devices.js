@@ -49,11 +49,16 @@ export const NAMES = {
   },
 };
 
-// Default device names, when the Nexa app gave none.
+// Default device names, when the Nexa app gave none (the model follows).
 export const MODEL_NAMES = {
-  plug: 'Nexa plug',
-  'in-wall': 'Nexa in-wall receiver',
-  unknown: 'Nexa device',
+  en: { plug: 'Nexa plug', 'in-wall': 'Nexa in-wall receiver', unknown: 'Nexa device' },
+  fr: { plug: 'Prise Nexa', 'in-wall': 'Récepteur encastré Nexa', unknown: 'Appareil Nexa' },
+  de: { plug: 'Nexa-Steckdose', 'in-wall': 'Nexa-Unterputzempfänger', unknown: 'Nexa-Gerät' },
+  es: {
+    plug: 'Enchufe Nexa',
+    'in-wall': 'Receptor empotrado Nexa',
+    unknown: 'Dispositivo Nexa',
+  },
 };
 
 const WIFI_RANGE = { min: -100, max: 0 };
@@ -119,7 +124,7 @@ export function buildDevice(gladys, record, language) {
     params.push({ name: 'FIRMWARE', value: record.firmware });
   }
   return {
-    name: record.name ?? `${MODEL_NAMES[family]} ${record.model}`,
+    name: record.name ?? `${MODEL_NAMES[language][family]} ${record.model}`,
     external_id: ids.device,
     model: record.model,
     should_poll: false,

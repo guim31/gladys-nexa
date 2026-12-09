@@ -25,8 +25,8 @@ keine Cloud, Zustände live aktualisiert.
 - System-Nexa-2-Geräte, mit der Nexa-Home-App eingerichtet, im selben lokalen
   Netz wie Gladys (WLAN 2,4 GHz).
 - Eine aktuelle Firmware (0.9.5 oder neuer; Update in der Nexa-Home-App).
-- „Erhöhte lokale Sicherheit“ in der Nexa-Home-App ausgeschaltet (das ist die
-  Voreinstellung).
+- „Erhöhte lokale Sicherheit“ in der Nexa-Home-App ausgeschaltet (die Geräte der
+  Home-Assistant-Nutzer antworten ohne Schlüssel).
 
 ## Einrichtung
 

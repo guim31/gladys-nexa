@@ -49,6 +49,8 @@ export class FakeNexa {
     this.secure = false;
     // Accept the TCP connections but never answer (a hung device).
     this.mute = false;
+    // Accept the WebSocket, then close it at once.
+    this.dropLive = false;
     this.server = null;
     this.wss = null;
   }
@@ -84,7 +86,14 @@ export class FakeNexa {
         socket.destroy();
         return;
       }
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.#live(ws));
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        if (this.dropLive) {
+          // Accepts the socket, then drops it without a word (login refused).
+          ws.close();
+          return;
+        }
+        this.#live(ws);
+      });
     });
     await new Promise((resolve) => this.server.listen(this.requestedPort, this.bind, resolve));
     this.port = this.server.address().port;

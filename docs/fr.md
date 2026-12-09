@@ -27,7 +27,7 @@ cloud, des états mis à jour en direct.
 - Un micrologiciel récent (0.9.5 ou plus ; mise à jour dans l'application
   Nexa Home).
 - La « sécurité locale renforcée » désactivée dans l'application Nexa Home
-  (c'est le réglage par défaut).
+  (les appareils des utilisateurs de Home Assistant répondent sans clé).
 
 ## Installation
 

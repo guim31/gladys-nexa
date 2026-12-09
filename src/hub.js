@@ -63,6 +63,7 @@ export class NexaHub {
     this.lastSummary = null;
     this.connectionKey = null;
     this.startedAt = this.now();
+    this.stopped = false;
   }
 
   // --- Lifecycle -------------------------------------------------------------
@@ -71,8 +72,14 @@ export class NexaHub {
     this.config = config;
     this.startedAt = this.now();
     this.log.info('Starting');
+    // The clock first: a failed first search must not leave the hub without
+    // fallback readings and reachability for good.
+    this.#armClock();
     await this.discover();
-    if (this.useTimers && !this.timer) {
+  }
+
+  #armClock() {
+    if (this.useTimers && !this.timer && !this.stopped) {
       this.timer = setInterval(() => {
         this.tick().catch((err) => this.log.error('Clock failed', err));
       }, this.timings.tickMs);
@@ -84,8 +91,10 @@ export class NexaHub {
     this.config = config;
     this.gladys.forgetPublishedStates();
     this.connectionKey = null;
+    this.#armClock();
     await this.discover();
     await Promise.all([...this.records.values()].map((record) => this.publish(record)));
+    await this.#publishTransports();
   }
 
   async reconfigure(config) {
@@ -94,13 +103,15 @@ export class NexaHub {
   }
 
   async stop() {
+    // Stopped first: a search or a beat in progress opens no new link.
+    this.stopped = true;
     clearInterval(this.timer);
     this.timer = null;
+    await Promise.allSettled([this.ticking, this.discovering]);
     for (const record of this.records.values()) {
       record.link?.stop();
       record.link = null;
     }
-    await Promise.allSettled([this.ticking, this.discovering]);
   }
 
   // --- Discovery -------------------------------------------------------------
@@ -168,9 +179,21 @@ export class NexaHub {
     // Answers first: a stale address of a device found elsewhere must not
     // move it back.
     const outcomes = results.map(({ value }) => value);
-    outcomes.sort((a, b) => Number(Boolean(b.info)) - Number(Boolean(a.info)));
+    // A device answering at two addresses (typed host name and announced IP)
+    // stays at the one it has.
+    const rank = ({ entry, info }) => {
+      if (!info) {
+        return 2;
+      }
+      const known = this.records.get(info.id);
+      return known && known.host === entry.host && known.port === entry.port ? 0 : 1;
+    };
+    outcomes.sort((a, b) => rank(a) - rank(b));
     for (const { entry, info, error } of outcomes) {
       if (info) {
+        if (seen.has(info.id)) {
+          continue;
+        }
         const record = this.#upsert({
           id: info.id,
           model: info.model,
@@ -208,6 +231,7 @@ export class NexaHub {
       }
     }
 
+    this.#adoptCreated();
     const devices = [...this.records.values()].map((record) =>
       buildDevice(this.gladys, record, this.config.language),
     );
@@ -242,7 +266,18 @@ export class NexaHub {
       const host = param('IP_ADDRESS');
       const port = Number(param('PORT')) || 3000;
       if (id && host) {
-        records.push({ id, model: param('MODEL') ?? null, host, port });
+        // The last brightness Gladys knows: turning a dimmer on after a restart
+        // brings it back there.
+        const brightness = device.features?.find((feature) =>
+          feature.external_id?.endsWith(`:${FEATURES.BRIGHTNESS}`),
+        )?.last_value;
+        records.push({
+          id,
+          model: param('MODEL') ?? null,
+          host,
+          port,
+          level: Number(brightness) > 0 ? levelToValue(brightness) : null,
+        });
       }
     }
     return records;
@@ -329,9 +364,8 @@ export class NexaHub {
   /** Records for the devices added in Gladys the hub does not know yet. */
   #adoptCreated() {
     for (const entry of this.#createdRecordsFromGladys()) {
-      if (!this.records.has(entry.id)) {
-        this.#upsert(entry);
-      }
+      const record = this.records.get(entry.id) ?? this.#upsert(entry);
+      record.level ??= entry.level;
     }
   }
 
@@ -354,6 +388,9 @@ export class NexaHub {
 
   /** One live connection per added device, none for the others. */
   #syncLinks() {
+    if (this.stopped) {
+      return;
+    }
     for (const record of this.records.values()) {
       const wanted = this.isCreated(record);
       if (wanted && !record.link) {
@@ -376,6 +413,7 @@ export class NexaHub {
       this.log.debug(`${this.displayName(record)}: live connection closed`);
     });
     link.on('state', (value) => {
+      record.liveSeq = (record.liveSeq ?? 0) + 1;
       this.#onValue(record, value).catch((err) => this.log.error('State not published', err));
     });
     link.on('information', (info) => {
@@ -424,8 +462,15 @@ export class NexaHub {
   async refresh(record) {
     record.lastRead = this.now();
     const client = new NexaClient({ host: record.host, port: record.port });
+    const liveSeq = record.liveSeq;
     try {
-      await this.#onValue(record, await client.getState());
+      const value = await client.getState();
+      if (record.liveSeq !== liveSeq) {
+        // A live state arrived during the request: it is the newer one.
+        this.#contact(record);
+        return true;
+      }
+      await this.#onValue(record, value);
       return true;
     } catch (err) {
       this.log.debug(`${this.displayName(record)}: ${err.message}`);
@@ -526,14 +571,22 @@ export class NexaHub {
     const fallbackMs = this.config.fallbackSeconds * 1000;
     const created = this.createdRecords();
     await mapLimit(created, READ_CONCURRENCY, async (record) => {
+      let read = null;
       if (!record.link?.open && now - record.lastRead >= fallbackMs) {
-        await this.refresh(record);
+        read = await this.refresh(record);
       } else if (record.link?.open && now - record.lastInfo >= this.timings.infoRefreshMs) {
         await this.#refreshInfo(record);
       }
       const last = Math.max(record.lastContact, record.since, this.startedAt);
       if (this.now() - last > this.timings.offlineGraceMs && record.online !== false) {
-        this.#setOnline(record, false);
+        // Silent for the grace period: one HTTP reading decides, so a slow
+        // fallback interval never makes a healthy device flap.
+        if (read === null) {
+          read = await this.refresh(record);
+        }
+        if (!read) {
+          this.#setOnline(record, false);
+        }
       }
     });
     // A device that stopped answering may have a new address (DHCP).

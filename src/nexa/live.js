@@ -94,12 +94,18 @@ export class LiveLink extends EventEmitter {
     this.socket = socket;
     socket.on('open', () => {
       socket.send(JSON.stringify({ type: 'login', value: '' }));
-      this.open = true;
-      this.failures = 0;
+      // The login answer is the state: no message within the silence bound
+      // drops the connection.
       this.#armSilence();
-      this.emit('open');
     });
     socket.on('message', (data) => {
+      // Only a device that talks after the login is connected: one that
+      // accepts the socket then drops it (login refused) keeps the backoff.
+      if (!this.open) {
+        this.open = true;
+        this.failures = 0;
+        this.emit('open');
+      }
       this.#armSilence();
       this.#handle(data.toString());
     });

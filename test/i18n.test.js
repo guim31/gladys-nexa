@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { LANGUAGES } from '../src/config.js';
-import { NAMES } from '../src/devices.js';
+import { MODEL_NAMES, NAMES } from '../src/devices.js';
 import {
   ACTION_TEXT,
   CONNECTION_TEXT,
@@ -164,6 +164,7 @@ function tableProblems(table, name, max, render = (value) => value) {
 
 test('the feature and device names exist in every language', () => {
   assert.deepEqual(tableProblems(NAMES, 'NAMES', MAX.featureName), []);
+  assert.deepEqual(tableProblems(MODEL_NAMES, 'MODEL_NAMES', MAX.featureName), []);
 });
 
 test('the search report exists in every language', () => {

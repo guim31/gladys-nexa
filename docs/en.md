@@ -24,8 +24,8 @@ cloud, states updated live.
 - System Nexa 2 devices set up with the Nexa Home app, on the same local
   network as Gladys (Wi-Fi 2.4 GHz).
 - A recent firmware (0.9.5 or later; update it in the Nexa Home app).
-- "Enhanced local security" turned off in the Nexa Home app (it is off by
-  default).
+- "Enhanced local security" turned off in the Nexa Home app (the devices of Home Assistant users
+  answer without a key).
 
 ## Set up
 

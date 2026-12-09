@@ -8,7 +8,7 @@ import { createLogger } from '@gladysassistant/integration-sdk';
 import { normalizeConfig } from './config.js';
 import { NexaHub, WIDGET_KEY } from './hub.js';
 import { SCENE_ACTIONS } from './scenes.js';
-import { INIT_FAILED, searchMessage } from './texts.js';
+import { ActionFailure, INIT_FAILED, searchMessage } from './texts.js';
 import { WIDGETS } from './widgets.js';
 
 const logger = createLogger({ name: 'nexa-app' });
@@ -38,6 +38,10 @@ export function registerHandlers(gladys, options = {}) {
     (fn) =>
     async (...args) => {
       await ready;
+      if (!hub.config) {
+        // The start failed (configuration unreadable): say it, not a TypeError.
+        throw new ActionFailure(INIT_FAILED);
+      }
       return fn(...args);
     };
 

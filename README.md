@@ -35,8 +35,7 @@ features.
 
 - Gladys 5.1 or later.
 - System Nexa 2 devices set up with the Nexa Home app, firmware 0.9.5 or
-  later, on the same network as Gladys, "enhanced local security" off (the
-  default).
+  later, on the same network as Gladys, "enhanced local security" off.
 
 ## Installation
 
