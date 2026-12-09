@@ -601,7 +601,8 @@ export class NexaHub {
     // No search has succeeded yet: no published device, no live link.
     if (this.lastSummary === null) {
       if (this.now() - this.lastScan >= this.timings.retrySearchMs) {
-        await this.discover();
+        // Logged once by the first failure: the retries stay in debug.
+        await this.discover().catch((err) => this.log.debug(`Search failed: ${err.message}`));
       }
       return;
     }
