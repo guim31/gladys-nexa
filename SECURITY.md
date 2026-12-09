@@ -30,6 +30,13 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+The integration stores nothing under `/data` and handles no secret: the local
+API of the System Nexa 2 devices needs no account (devices with "enhanced
+local security" on are not supported). It talks to the devices in plain HTTP
+and WebSocket on the local network (port 3000), and to Gladys; it never
+reaches the internet. The device addresses come from the mDNS records relayed
+by Gladys and from the configuration.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+the Nexa devices, their firmware and the Nexa cloud.

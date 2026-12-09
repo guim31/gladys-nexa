@@ -1,61 +1,135 @@
-# Demo Devices Template
+# System Nexa 2
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Control the Nexa Wi-Fi plugs, in-wall receivers and dimmers of the **System
+Nexa 2** range from Gladys, through their local API: no Nexa account, no
+cloud, states updated live.
 
-## What you get
+| Model  | Device           | In Gladys                     |
+| ------ | ---------------- | ----------------------------- |
+| WPR-01 | Plug             | Switch (on/off)               |
+| WPO-01 | Outdoor plug     | Switch (on/off)               |
+| WBR-01 | In-wall receiver | Switch (on/off)               |
+| WPD-01 | Dimmer plug      | Light (on/off and brightness) |
+| WBD-01 | In-wall dimmer   | Light (on/off and brightness) |
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+> **Developed without the hardware: feedback welcome.** This integration was
+> built from Nexa's official API documentation and tested against a simulated
+> device that answers like it (HTTP and WebSocket), with the payloads recorded
+> by the python-sn2 library used by Home Assistant. Tell us how it works with
+> yours: https://github.com/guim31/gladys-nexa/issues
 
-## Configuration
+## What you need
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+- Gladys 5.1 or later.
+- System Nexa 2 devices set up with the Nexa Home app, on the same local
+  network as Gladys (Wi-Fi 2.4 GHz).
+- A recent firmware (0.9.5 or later; update it in the Nexa Home app).
+- "Enhanced local security" turned off in the Nexa Home app (it is off by
+  default).
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+## Set up
 
-## Actions
+1. In Gladys, open **Integrations**, then install **System Nexa 2** from the
+   store (or **Install from GitHub** with
+   `https://github.com/guim31/gladys-nexa`).
+2. Open the **Discovery** tab: the devices on the network are found
+   automatically (mDNS, relayed by Gladys). Add the ones you want.
+3. A device is not found (another subnet, mDNS filtered)? Type its IP address
+   in **IP addresses of Nexa devices**, then run **Search for Nexa devices**.
+   Give it a fixed address in your router.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+Settings:
+
+- **IP addresses of Nexa devices**: optional, separated by commas; `:port`
+  only if the device does not listen on port 3000.
+- **Fallback refresh interval**: the states arrive live, over one WebSocket
+  per added device. When that connection drops, the device is read over HTTP
+  at this pace until it is back (10 s, 30 s, 1 min or 5 min).
+- **Language of the feature names**: used when you add a device.
+
+## The Gladys devices
+
+Each added device has:
+
+- **On/off**: the output. On a dimmer, turning it on brings back its last
+  level.
+- **Brightness** (dimmers only): 0 to 100 %. A dimmer turned off keeps its
+  brightness in Gladys, so you see the level it will come back to.
+- **Wi-Fi signal (dBm)**: read only, refreshed every 30 minutes; around -50 is
+  excellent, below -80 the device may drop out.
+
+The device name is the one given in the Nexa Home app; rename it in Gladys if
+you like. A press on the device's button, a 433 MHz remote or the Nexa app
+reach Gladys within a second. The badge of each device says whether it
+answers (local) or not (unreachable).
+
+None of the System Nexa 2 models measures power or energy: there is no such
+feature.
+
+## Dashboard widget
+
+**Nexa devices**: every Nexa device at a glance, with its state (on, off,
+dimmer level, not answering), and an **All off** button (with a confirmation)
+for when you leave home or go to bed.
+
+Widget settings: **Devices shown** (leave empty for all, 10 at most) and
+**Show the All off button**.
 
 ## Scenes
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+### Triggers
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+- **A Nexa device stops answering**: no contact with the device for 90
+  seconds (unplugged, power cut, Wi-Fi lost). Optional device filter; the
+  `name` variable holds its name.
+- **A Nexa device answers again**: the device is back after it stopped
+  answering.
 
-## Dashboard
+Nothing fires for a device that was already unreachable when the integration
+started.
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+### Actions
+
+- **Toggle a Nexa device**: off if it is on, on if it is off. Output: `on`.
+- **Lock a Nexa device's button**: locks or unlocks the button on the device
+  itself; Gladys, the app and the schedules still control it. Output:
+  `locked`.
+- **Status light of a Nexa device**: turns the status light on or off.
+  Output: `led_on`.
+
+Turning a device on or off, or setting a level, uses the usual Gladys scene
+action on its features.
+
+### Scene ideas
+
+- Bedtime: **Status light of a Nexa device** off in the bedroom, back on in
+  the morning.
+- Children at home: **Lock a Nexa device's button** of the heater plug.
+- **A Nexa device stops answering** on the freezer plug: send a message.
+- A Zigbee button: **Toggle a Nexa device** of the living room lamp.
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+- **Not found in Discovery**: check that the device is on the same network as
+  Gladys, then type its IP address in the settings.
+- **"The device refuses local control"**: turn off "enhanced local security"
+  for this device in the Nexa Home app.
+- **"Not answering"**: the device is unplugged, out of Wi-Fi range or has a
+  new IP address; the integration looks for it again over mDNS every 10
+  minutes. A fixed address in the router avoids it.
+- **Firmware to update** in the search report: update the device in the Nexa
+  Home app.
+- Logs: set `LOG_LEVEL=debug` on the integration to see every message.
+
+## Limits
+
+- Local network only: the Nexa cloud is never used.
+- No power or energy readings: the devices do not measure them.
+- The schedules, the 433 MHz remotes and the other settings stay in the Nexa
+  Home app.
+- Devices with "enhanced local security" on are not supported.
+- Developed without the hardware (see above).
+
+Nexa and System Nexa 2 are trademarks of Nexa Trading AB. This integration is
+not affiliated with or endorsed by Nexa. API documentation:
+https://docs.systemnexa2.se/api/

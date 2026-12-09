@@ -9,7 +9,7 @@ A Gladys Assistant **external integration**: a Node.js service (Node 22+, ESM,
 no build step) that runs in its own sandboxed Docker container and talks to
 Gladys through
 [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js),
-its only runtime dependency. It started from the official JavaScript template.
+its main runtime dependency (with `ws`, already one of the SDK's). It started from the official JavaScript template.
 
 ## Commands
 
@@ -31,17 +31,22 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+index.js                          SDK wiring only (src/app.js), graceful shutdown
+src/app.js                        every SDK handler, registered before connect()
+src/hub.js                        discovery, live links, fallback clock, reachability, commands
+src/nexa/client.js                REST client of one device (/info, /state, /settings)
+src/nexa/live.js                  WebSocket /live of one device, reconnection, silence watchdog
+src/nexa/model.js                 models, payload parsing, firmware check
+src/devices.js                    Gladys device and states of a record, feature names (4 languages)
+src/discovery.js                  mDNS records (_systemnexa2._tcp) relayed by the core
+src/scenes.js / src/triggers.js   scene actions / scene trigger keys
+src/widgets.js                    dashboard widget "devices_overview"
+src/texts.js                      messages, errors (ActionFailure), search report
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
-.github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
+tools/fake-nexa.mjs               fake device (REST + WebSocket), tests and Docker checks
+gladys-assistant-integration.json manifest
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/                             node --test, SDK fake Gladys + fake devices on loopback
 ```
 
 ## Rules
@@ -259,3 +264,20 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## System Nexa 2 (cette intégration)
+
+- **API** : doc officielle https://docs.systemnexa2.se/api/ (en suédois). Port 3000, HTTP sans
+  authentification par défaut. `GET /state?v=x` commande et renvoie `{ state }` ; le WebSocket
+  `/live` exige d'abord `{"type":"login","value":""}`, puis envoie l'état à la connexion, à chaque
+  changement et périodiquement (« toutes les 30 s » et « chaque minute » selon la page : le
+  chien de garde laisse 150 s). Les pages cachées `security`/`unique-key` parlent d'une clé par
+  appareil en en-tête `token` : python-sn2 et Home Assistant n'en envoient jamais. Non géré :
+  un 401/403 est signalé « sécurité locale renforcée ».
+- L'identité est `lcu` (`/info`) = `id` du TXT mDNS ; elle ne change qu'après une remise à zéro.
+- **Commandes en `v` seulement** (0/1, ou 0.00-1.00 pour un variateur) : `on=` et le message
+  WebSocket `{"on": true}` n'existent qu'à partir de certains micrologiciels (python-sn2 : 1.1.8).
+  Allumer un variateur renvoie son dernier niveau connu.
+- Aucun modèle ne mesure puissance ni énergie : pas de fonctionnalité de ce genre.
+- `tools/fake-nexa.mjs` est hors de `test/` : `node --test` exécute tout `.mjs` sous `test/`, et le
+  faux appareil autonome écoutait alors le port 3000 sans fin.
