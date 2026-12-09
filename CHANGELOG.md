@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-09
+
 ### Added
 
 - System Nexa 2 plugs (WPR-01, WPO-01), in-wall receiver (WBR-01) and
@@ -28,4 +30,5 @@ the notes of the version's GitHub Release.
   off" button.
 - English, French, German and Spanish texts and documentation.
 
-[Unreleased]: https://github.com/guim31/gladys-nexa/commits/main
+[Unreleased]: https://github.com/guim31/gladys-nexa/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-nexa/releases/tag/v1.0.0
