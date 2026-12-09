@@ -29,6 +29,9 @@ export const HUB_TIMINGS = {
   infoRefreshMs: 30 * 60 * 1000,
   // While a device is unreachable, look for a new address this often.
   rescanMs: 10 * 60 * 1000,
+  // Until a search has succeeded (Gladys refused the first publication),
+  // search again this often.
+  retrySearchMs: 30 * 1000,
   // An unchanged state is published again this often (Gladys shows "no
   // recent value" past 48 hours).
   heartbeatMs: 6 * 60 * 60 * 1000,
@@ -119,9 +122,15 @@ export class NexaHub {
   /** Search, publish, connect; one search at a time. Resolves the summary. */
   async discover() {
     if (!this.discovering) {
-      this.discovering = this.#discover().finally(() => {
-        this.discovering = null;
-      });
+      this.discovering = this.#discover()
+        .catch((err) => {
+          // The caller may show its own status (INIT_FAILED): send ours again next time.
+          this.connectionKey = null;
+          throw err;
+        })
+        .finally(() => {
+          this.discovering = null;
+        });
     }
     return this.discovering;
   }
@@ -589,6 +598,13 @@ export class NexaHub {
         }
       }
     });
+    // No search has succeeded yet: no published device, no live link.
+    if (this.lastSummary === null) {
+      if (this.now() - this.lastScan >= this.timings.retrySearchMs) {
+        await this.discover();
+      }
+      return;
+    }
     // A device that stopped answering may have a new address (DHCP).
     if (
       created.some((record) => record.online === false) &&

@@ -323,6 +323,42 @@ test('a failed first search still arms the clock', async (t) => {
   await gladys.disconnect();
 });
 
+test('a failed first search is retried by the clock until it succeeds', async (t) => {
+  const device = await fake();
+  const first = await createWorld({ devices: [device] });
+  const created = structuredClone(deviceOf(first, device));
+  await first.app.stop();
+  await first.gladys.disconnect();
+
+  const world = await createWorld({ devices: [device], connect: false });
+  t.after(() => world.stop());
+  world.fake.devices = [created];
+  const publish = world.gladys.publishDiscoveredDevices.bind(world.gladys);
+  let refuse = true;
+  t.mock.method(world.gladys, 'publishDiscoveredDevices', async (devices) => {
+    if (refuse) {
+      throw new Error('Gladys restarting');
+    }
+    return publish(devices);
+  });
+  await world.gladys.connect();
+  await world.app.ready;
+  assert.equal(world.fake.connectionStatus.connected, false); // INIT_FAILED
+  assert.equal(device.liveClients, 0);
+
+  // Not before the retry delay.
+  refuse = false;
+  world.clock.now += 10 * 1000;
+  await world.hub.tick();
+  assert.equal(world.fake.discoveredDevices.length, 0);
+
+  world.clock.now += HUB_TIMINGS.retrySearchMs;
+  await world.hub.tick();
+  assert.equal(world.fake.discoveredDevices.length, 1);
+  assert.deepEqual(world.fake.connectionStatus, { connected: true });
+  await waitFor(() => device.liveClients === 1, { label: 'live link' });
+});
+
 test('a slow fallback interval never makes a healthy device flap', async (t) => {
   const devices = [await fake()];
   const world = await liveWorld({ devices, config: { fallback_interval: '300', language: 'en' } });
