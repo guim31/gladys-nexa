@@ -1,93 +1,64 @@
+// Scene actions: success in green (resolved outputs), failure in red (an
+// error in the four languages).
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { DEVICE_BLUEPRINTS } from '../src/devices/index.js';
-import { MOTION_DETECTED_TRIGGER, motionSensor } from '../src/devices/motionSensor.js';
-import { SCENE_ACTIONS } from '../src/scenes.js';
-import { normalizeConfig } from '../src/config.js';
+import { addAll, createWorld, deviceOf, fake, waitFor } from './helpers/world.js';
 
-const manifest = JSON.parse(
-  await readFile(new URL('../gladys-assistant-integration.json', import.meta.url), 'utf8'),
-);
-const config = normalizeConfig();
+async function world(model = 'WPD-01', value = 0.4) {
+  const device = await fake({ model, value });
+  const w = await createWorld({ devices: [device] });
+  await addAll(w);
+  await waitFor(() => device.liveClients === 1, { label: 'live' });
+  return { w, device, externalId: deviceOf(w, device).external_id };
+}
 
-const declarationOf = (list, key) => manifest[list].find((entry) => entry.key === key);
-const keysOf = (list) => (list ?? []).map((entry) => entry.key);
-const deviceIdOf = (gladys, key) =>
-  DEVICE_BLUEPRINTS.find((bp) => bp.key === key).deviceExternalId(gladys);
-
-// Let the async interval callback run to completion.
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-test('the motion sensor fires one motion_detected event per detection, none on the clear', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'one detection, one event');
-    assert.equal(gladys.fake.sceneEvents[0].key, MOTION_DETECTED_TRIGGER);
-    assert.equal(gladys.fake.states.at(-1).state, 1, 'the state is still published');
-
-    t.mock.timers.tick(10_000);
-    await flush();
-    assert.equal(gladys.fake.states.at(-1).state, 0, 'the detection is cleared');
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'the clear fires no event');
-  } finally {
-    stopPush();
-  }
-});
-
-test('motion_detected data only carries keys the trigger declares', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-  } finally {
-    stopPush();
-  }
-  const [{ data }] = gladys.fake.sceneEvents;
-  const trigger = declarationOf('scene_triggers', MOTION_DETECTED_TRIGGER);
-  // The core keeps the `fields` keys (filters) and the `variables` keys
-  // (exposed to the scene): any other key would be silently dropped.
-  const declared = [...keysOf(trigger.fields), ...keysOf(trigger.variables)];
-  for (const [key, value] of Object.entries(data)) {
-    assert.ok(declared.includes(key), `data.${key} is not declared, the core would drop it`);
-    assert.ok(value === null || typeof value !== 'object', `data.${key} must be a primitive`);
-  }
-  // A `"source": "devices"` filter stores a device external_id.
-  assert.equal(data.device, deviceIdOf(gladys, 'motion-sensor'));
-  const targets = trigger.fields.find((field) => field.key === 'target').options;
-  assert.ok(
-    targets.some((option) => option.value === data.target),
-    `data.target "${data.target}" must be one of the filter options`,
-  );
-});
-
-test('identify_device signals the chosen device and returns the declared outputs', async () => {
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'light') },
-    config,
+test('toggle: off when on, back to the last level when off', async (t) => {
+  const { w, device, externalId } = await world();
+  t.after(() => w.stop());
+  assert.deepEqual(await w.fake.sceneAction('toggle', { device: externalId }), {
+    success: true,
+    data: { outputs: { on: false } },
   });
-  assert.deepEqual(outputs, { signalled: true });
-  const declared = keysOf(declarationOf('scene_actions', 'identify_device').outputs);
-  for (const key of Object.keys(outputs)) {
-    assert.ok(declared.includes(key), `output "${key}" is not declared, the core would drop it`);
-  }
+  assert.equal(device.value, 0);
+  assert.deepEqual((await w.fake.sceneAction('toggle', { device: externalId })).data.outputs, {
+    on: true,
+  });
+  assert.equal(device.value, 0.4);
 });
 
-test('identify_device reports a device that cannot signal itself through its output', async () => {
-  // Not a failure: a scene action is never a condition, the scene author
-  // gates the following actions on the output instead.
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'weather-station') },
-    config,
-  });
-  assert.deepEqual(outputs, { signalled: false });
+test('toggle: an unknown or silent device fails with a translated error', async (t) => {
+  const { w, device, externalId } = await world('WPR-01', 0);
+  t.after(() => w.stop());
+  const unknown = await w.fake.sceneAction('toggle', { device: 'ext:test-integration:nexa:none' });
+  assert.equal(unknown.success, false);
+  assert.match(unknown.error.fr, /inconnu/);
+  await device.stop();
+  const silent = await w.fake.sceneAction('toggle', { device: externalId });
+  assert.equal(silent.success, false);
+  assert.match(silent.error.es, /no responde/);
+});
+
+test('button lock and status light change the device settings', async (t) => {
+  const { w, device, externalId } = await world('WPR-01', 0);
+  t.after(() => w.stop());
+  const lock = await w.fake.sceneAction('set_button_lock', { device: externalId, state: 'lock' });
+  assert.deepEqual(lock, { success: true, data: { outputs: { locked: true } } });
+  assert.equal(device.settings.disable_physical_button, 1);
+  await w.fake.sceneAction('set_button_lock', { device: externalId, state: 'unlock' });
+  assert.equal(device.settings.disable_physical_button, 0);
+
+  const led = await w.fake.sceneAction('set_status_led', { device: externalId, state: 'off' });
+  assert.deepEqual(led.data.outputs, { led_on: false });
+  assert.equal(device.settings.disable_led, 1);
+});
+
+test('a setting the device does not offer is refused', async (t) => {
+  const { w, device, externalId } = await world('WPR-01', 0);
+  t.after(() => w.stop());
+  delete device.settings.disable_led;
+  const ack = await w.fake.sceneAction('set_status_led', { device: externalId, state: 'off' });
+  assert.equal(ack.success, false);
+  assert.match(ack.error.de, /bietet diese Einstellung nicht/);
+  assert.equal(device.settings.disable_led, undefined);
 });

@@ -1,77 +1,93 @@
+// The dashboard widget: content within the core vocabulary and budget, names
+// given in Gladys, the All off button and its errors.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
-import { normalizeConfig } from '../src/config.js';
+import { addAll, allFakes, createWorld, deviceOf, waitFor } from './helpers/world.js';
+import { HUB_TIMINGS, WIDGET_KEY } from '../src/hub.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+async function liveWorld() {
+  const devices = await allFakes();
+  const world = await createWorld({ devices });
+  await addAll(world);
+  await waitFor(() => devices.every((device) => device.liveClients === 1), { label: 'live' });
+  return world;
+}
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
+test('the widget lists every device with its state, in the user language', async (t) => {
+  const world = await liveWorld();
+  t.after(() => world.stop());
+  const [plug, , , dimmer] = world.devices;
+  plug.press(1);
+  dimmer.press(0.5);
+  await waitFor(() => world.hub.records.get(dimmer.id).value === 0.5, { label: 'dimmer' });
+  // The name given in Gladys, not the Nexa one.
+  const renamed = { ...deviceOf(world, plug), name: 'Lampe salon' };
+  await world.fake.deviceUpdated(renamed);
 
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
+  const ack = await world.fake.widgetGet(WIDGET_KEY, { settings: {}, language: 'fr' });
+  const { content } = ack.data;
+  assert.deepEqual(validateWidgetContent(content), []);
+  const [status, button] = content.components;
+  assert.equal(status.items.length, 5);
+  assert.deepEqual(status.items[0], {
+    label: 'Lampe salon',
+    value: 'Allumé',
+    color: 'success',
+    icon: 'power',
+  });
+  assert.equal(status.items[3].value, '50 %');
+  assert.equal(status.items[1].value, 'Éteint');
+  assert.equal(button.label, 'Tout éteindre');
 });
 
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
-  try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
-    );
-  } finally {
-    simulateLanSession(true);
+test('the widget shows a chosen subset, hides the button on request, flags silent devices', async (t) => {
+  const world = await liveWorld();
+  t.after(() => world.stop());
+  const [plug, other] = world.devices;
+  await plug.stop();
+  world.clock.now += HUB_TIMINGS.offlineGraceMs + 1000;
+  await world.hub.tick();
+  const settings = {
+    devices: [deviceOf(world, plug).external_id, deviceOf(world, other).external_id],
+    show_all_off: false,
+  };
+  const { content } = (await world.fake.widgetGet(WIDGET_KEY, { settings, language: 'en' })).data;
+  assert.deepEqual(validateWidgetContent(content), []);
+  assert.equal(content.components.length, 1);
+  assert.equal(content.components[0].items.length, 2);
+  assert.deepEqual(content.components[0].items[0].value, 'Not answering');
+});
+
+test('All off turns off every shown device and says how many', async (t) => {
+  const world = await liveWorld();
+  t.after(() => world.stop());
+  for (const device of world.devices) {
+    device.press(1);
   }
+  await world.devices[4].stop();
+  const ack = await world.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(ack.success, true);
+  assert.match(JSON.stringify(ack.data), /4 of 5 device\(s\) turned off/);
+  assert.ok(world.devices.slice(0, 4).every((device) => device.value === 0));
 });
 
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
-  );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
-});
+test('All off with no device, or none answering, fails in red', async (t) => {
+  const empty = await createWorld({ devices: [] });
+  t.after(() => empty.stop());
+  const content = (await empty.fake.widgetGet(WIDGET_KEY, { settings: {}, language: 'es' })).data
+    .content;
+  assert.deepEqual(validateWidgetContent(content), []);
+  assert.match(content.components[0].text, /Ningún dispositivo Nexa/);
+  const none = await empty.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(none.success, false);
+  assert.match(none.error.fr, /Aucun appareil System Nexa 2 ajouté/);
 
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
-    });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
-  }
-});
-
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
-  );
-});
-
-test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+  const world = await liveWorld();
+  t.after(() => world.stop());
+  await Promise.all(world.devices.map((device) => device.stop()));
+  const ack = await world.fake.widgetAction(WIDGET_KEY, 'all_off', {}, { settings: {} });
+  assert.equal(ack.success, false);
+  assert.match(ack.error.en, /No device could be switched off/);
 });

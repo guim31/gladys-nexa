@@ -1,67 +1,143 @@
-# Template de démonstration
+# System Nexa 2
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Pilotez depuis Gladys les prises, récepteurs encastrés et variateurs Wi-Fi
+Nexa de la gamme **System Nexa 2**, par leur API locale : ni compte Nexa, ni
+cloud, des états mis à jour en direct.
 
-## Ce que vous obtenez
+| Modèle | Appareil           | Dans Gladys                          |
+| ------ | ------------------ | ------------------------------------ |
+| WPR-01 | Prise              | Interrupteur (marche/arrêt)          |
+| WPO-01 | Prise d'extérieur  | Interrupteur (marche/arrêt)          |
+| WBR-01 | Récepteur encastré | Interrupteur (marche/arrêt)          |
+| WPD-01 | Prise variateur    | Lumière (marche/arrêt et luminosité) |
+| WBD-01 | Variateur encastré | Lumière (marche/arrêt et luminosité) |
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+> **Développée sans le matériel : vos retours sont les bienvenus.** Cette
+> intégration a été construite à partir de la documentation officielle de
+> l'API Nexa et testée contre un appareil simulé qui répond comme lui (HTTP et
+> WebSocket), avec les réponses enregistrées par la bibliothèque python-sn2
+> qu'utilise Home Assistant. Dites-nous comment elle marche chez vous :
+> https://github.com/guim31/gladys-nexa/issues
 
-## Configuration
+## Ce qu'il vous faut
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+- Gladys 5.1 ou plus récent.
+- Des appareils System Nexa 2 installés avec l'application Nexa Home, sur le
+  même réseau local que Gladys (Wi-Fi 2,4 GHz).
+- Un micrologiciel récent (0.9.5 ou plus ; mise à jour dans l'application
+  Nexa Home).
+- La « sécurité locale renforcée » désactivée dans l'application Nexa Home
+  (les appareils des utilisateurs de Home Assistant répondent sans clé).
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+## Installation
 
-## Actions
+1. Dans Gladys, ouvrez **Intégrations**, puis installez **System Nexa 2**
+   depuis le store (ou **Installer depuis GitHub** avec
+   `https://github.com/guim31/gladys-nexa`).
+2. Ouvrez l'onglet **Découverte** : les appareils du réseau sont trouvés seuls
+   (mDNS, relayé par Gladys). Ajoutez ceux que vous voulez.
+3. Un appareil n'est pas trouvé (autre sous-réseau, mDNS filtré) ? Saisissez
+   son adresse IP dans **Adresses IP des appareils Nexa**, puis lancez
+   **Rechercher les appareils Nexa**. Donnez-lui une adresse fixe dans votre
+   box.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+Réglages :
+
+- **Adresses IP des appareils Nexa** : facultatif, séparées par des virgules ;
+  `:port` seulement si l'appareil n'écoute pas sur le port 3000.
+- **Intervalle de secours** : les états arrivent en direct, par un WebSocket
+  par appareil ajouté. Si cette connexion tombe, l'appareil est lu en HTTP à
+  ce rythme jusqu'à son retour (10 s, 30 s, 1 min ou 5 min).
+- **Langue des noms de fonctionnalités** : utilisée à l'ajout d'un appareil.
+
+## Les appareils dans Gladys
+
+Chaque appareil ajouté a :
+
+- **Marche/arrêt** : la sortie. Sur un variateur, l'allumer le ramène à son
+  dernier niveau.
+- **Luminosité** (variateurs seulement) : de 0 à 100 %. Un variateur éteint
+  garde sa luminosité dans Gladys : vous voyez le niveau auquel il reviendra.
+- **Signal Wi-Fi (dBm)** : en lecture seule, relu toutes les 30 minutes ; vers
+  -50 c'est excellent, sous -80 l'appareil peut décrocher.
+
+Le nom de l'appareil est celui donné dans l'application Nexa Home ;
+renommez-le dans Gladys si vous voulez. Un appui sur le bouton de l'appareil,
+une télécommande 433 MHz ou l'application Nexa arrivent dans Gladys en moins
+d'une seconde. Le badge de chaque appareil indique s'il répond (local) ou non
+(injoignable).
+
+Aucun modèle System Nexa 2 ne mesure la puissance ni l'énergie : il n'y a pas
+de telle fonctionnalité.
+
+## Widget de tableau de bord
+
+**Appareils Nexa** : tous les appareils Nexa d'un coup d'œil, avec leur état
+(allumé, éteint, niveau du variateur, ne répond pas), et un bouton **Tout
+éteindre** (avec confirmation) pour quand vous partez ou allez vous coucher.
+
+Réglages du widget : **Appareils affichés** (vide pour tous, 10 au plus) et
+**Afficher le bouton Tout éteindre**.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+### Déclencheurs
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- **Un appareil Nexa ne répond plus** : plus de contact avec l'appareil depuis
+  90 secondes (débranché, coupure de courant, Wi-Fi perdu). Filtre facultatif
+  sur l'appareil ; la variable `name` contient son nom.
+- **Un appareil Nexa répond de nouveau** : l'appareil revient après une
+  absence.
 
-## Tableau de bord
+Rien ne se déclenche pour un appareil déjà injoignable au démarrage de
+l'intégration.
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+### Actions
+
+- **Inverser un appareil Nexa** : l'éteint s'il est allumé, l'allume s'il est
+  éteint. Sortie : `on`.
+- **Verrouiller le bouton d'un appareil Nexa** : verrouille ou déverrouille le
+  bouton de l'appareil ; Gladys, l'application et les programmations le
+  pilotent toujours. Sortie : `locked`.
+- **Voyant d'un appareil Nexa** : allume ou éteint le voyant de l'appareil.
+  Sortie : `led_on`.
+
+Allumer, éteindre ou régler un niveau passe par l'action de scène habituelle
+de Gladys sur ses fonctionnalités.
+
+### Idées de scènes
+
+- Au coucher : **Voyant d'un appareil Nexa** éteint dans la chambre, rallumé
+  le matin.
+- Enfants à la maison : **Verrouiller le bouton d'un appareil Nexa** de la
+  prise du radiateur.
+- **Un appareil Nexa ne répond plus** sur la prise du congélateur : envoyer un
+  message.
+- Un bouton Zigbee : **Inverser un appareil Nexa** de la lampe du salon.
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- **Pas trouvé dans Découverte** : vérifiez que l'appareil est sur le même
+  réseau que Gladys, puis saisissez son adresse IP dans les réglages.
+- **« L'appareil refuse le contrôle local »** : désactivez la « sécurité
+  locale renforcée » de cet appareil dans l'application Nexa Home.
+- **« Ne répond pas »** : l'appareil est débranché, hors de portée du Wi-Fi ou
+  a changé d'adresse IP ; l'intégration le recherche en mDNS toutes les 10
+  minutes. Une adresse fixe dans la box l'évite.
+- **Micrologiciel à mettre à jour** dans le compte rendu de recherche : mettez
+  l'appareil à jour dans l'application Nexa Home.
+- Journaux : mettez `LOG_LEVEL=debug` sur l'intégration pour voir chaque
+  message.
+
+## Limites
+
+- Réseau local seulement : le cloud Nexa n'est jamais utilisé.
+- Pas de mesure de puissance ni d'énergie : les appareils ne la font pas.
+- Les programmations, les télécommandes 433 MHz et les autres réglages restent
+  dans l'application Nexa Home.
+- Les appareils en « sécurité locale renforcée » ne sont pas pris en charge.
+- Développée sans le matériel (voir plus haut).
+
+Nexa et System Nexa 2 sont des marques de Nexa Trading AB. Cette intégration
+n'est ni affiliée ni approuvée par Nexa. Documentation de l'API :
+https://docs.systemnexa2.se/api/
